@@ -1,0 +1,92 @@
+API Implementation
+
+“Get me all products for this company, check if their stock is below the threshold, and also include which warehouse they’re in and which supplier they come from”
+
+GET /api/companies/:companyId/alerts/low-stock
+
+// GET /api/companies/:companyId/alerts/low-stock
+app.get("/api/companies/:companyId/alerts/low-stock", async (req, res) => {
+  const { companyId } = req.params;
+
+
+  try {
+    // 1. Query products, warehouses, inventory, and supplier info
+    // Only include rows where stock < threshold
+    const rows = await db.query(`
+      SELECT 
+        p.id, p.name, p.sku,
+        w.id AS wid, w.name AS wname,
+        i.qty, p.threshold,
+        s.id AS sid, s.name AS sname, s.email
+      FROM inv i
+      JOIN prod p ON p.id = i.pid
+      JOIN wh w ON w.id = i.wid
+      LEFT JOIN sp ON sp.pid = p.id
+      LEFT JOIN sup s ON s.id = sp.sid
+      WHERE w.cid = $1
+        AND i.qty < p.threshold
+    `, [companyId]);
+
+    // 2. Build the response object
+    // alerts = list of all low-stock items
+    // total_alerts = how many products triggered the alert
+    res.json({
+      alerts: rows.rows,
+      total_alerts: rows.rows.length
+    });
+
+  } catch (err) {
+    // 3. Error handling: log and return 500 status
+    console.error(err);
+    res.status(500).json({ error: "Internal Server Error" });
+  }
+});
+
+
+Finds all products in a company’s warehouses where stock (i.qty) is less than threshold (p.threshold).
+
+
+Joins with supplier info (sup) so the alert includes who to reorder from.
+
+
+Returns results in the required format:
+
+Response:
+{
+  "alerts": [
+    {
+      "id": 1,
+      "name": "Widget A",
+      "sku": "WID-001",
+      "wid": 10,
+      "wname": "Main Warehouse",
+      "qty": 19,
+      "threshold": 20,
+      "sid": 101,
+      "sname": "Supplier Corp",
+      "email": "orders@supplier.com"
+    },
+    {
+      "id": 2,
+      "name": "Widget B",
+      "sku": "WID-002",
+      "wid": 11,
+      "wname": "Backup Warehouse",
+      "qty": 13,
+      "threshold": 15,
+      "sid": 102,
+      "sname": "Parts Ltd",
+      "email": "sales@partsltd.com"
+    }
+  ],
+  "total_alerts": 2
+}
+
+Assumptions:
+Each product has a threshold; default = 10 if not set.
+Any product below threshold triggers an alert (sales activity ignored).
+Only one supplier is returned per product.
+Warehouses belong to companies, so alerts are filtered by company_id.
+If no alerts, API returns empty list
+
+
